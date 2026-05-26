@@ -5,28 +5,47 @@ import { SpecParser } from '../core/parser.js';
 
 export const specStatusTool: Tool = {
   name: 'spec-status',
-  description: 'Show detailed status of a specification including phase completion and task progress',
+  description: `Display comprehensive specification progress overview.
+
+# Instructions
+Call when resuming work on a spec or checking overall completion status. Shows which phases are complete and task implementation progress. After viewing status, read tasks.md directly to see all tasks and their status markers ([ ] pending, [-] in-progress, [x] completed).`,
   inputSchema: {
     type: 'object',
     properties: {
-      projectPath: { 
+      projectPath: {
         type: 'string',
-        description: 'Absolute path to the project root'
+        description: 'Absolute path to the project root (optional - uses server context path if not provided)'
       },
-      specName: { 
+      specName: {
         type: 'string',
         description: 'Name of the specification'
       }
     },
-    required: ['projectPath', 'specName']
+    required: ['specName']
+  },
+  annotations: {
+    title: 'Spec Status',
+    readOnlyHint: true,
   }
 };
 
 export async function specStatusHandler(args: any, context: ToolContext): Promise<ToolResponse> {
-  const { projectPath, specName } = args;
+  const { specName } = args;
+  
+  // Use context projectPath as default, allow override via args
+  const projectPath = args.projectPath || context.projectPath;
+  
+  if (!projectPath) {
+    return {
+      success: false,
+      message: 'Project path is required but not provided in context or arguments'
+    };
+  }
 
   try {
-    const parser = new SpecParser(projectPath);
+    // Translate path at tool entry point (components expect pre-translated paths)
+    const translatedPath = PathUtils.translatePath(projectPath);
+    const parser = new SpecParser(translatedPath);
     const spec = await parser.getSpec(specName);
     
     if (!spec) {
@@ -34,9 +53,9 @@ export async function specStatusHandler(args: any, context: ToolContext): Promis
         success: false,
         message: `Specification '${specName}' not found`,
         nextSteps: [
-          'Check the specification name',
-          'Use spec-list to see available specifications',
-          'Create the specification using spec-create'
+          'Check spec name',
+          'Use spec-list for available specs',
+          'Create spec with create-spec-doc'
         ]
       };
     }
@@ -93,32 +112,34 @@ export async function specStatusHandler(args: any, context: ToolContext): Promis
     const nextSteps = [];
     switch (currentPhase) {
       case 'requirements':
-        nextSteps.push('Create requirements.md using the requirements template');
-        nextSteps.push('Use get-steering-context to load project context');
-        nextSteps.push('Use request-approval to get user approval for requirements');
+        nextSteps.push('Read template: .spec-workflow/templates/requirements-template-v*.md');
+        nextSteps.push('Create: .spec-workflow/specs/{name}/requirements.md');
+        nextSteps.push('Request approval');
         break;
       case 'design':
-        nextSteps.push('Create design.md using the design template');
-        nextSteps.push('Reference the approved requirements');
-        nextSteps.push('Use request-approval to get user approval for design');
+        nextSteps.push('Read template: .spec-workflow/templates/design-template-v*.md');
+        nextSteps.push('Create: .spec-workflow/specs/{name}/design.md');
+        nextSteps.push('Request approval');
         break;
       case 'tasks':
-        nextSteps.push('Create tasks.md using the tasks template');
-        nextSteps.push('Break down design into atomic tasks');
-        nextSteps.push('Use request-approval to get user approval for tasks');
+        nextSteps.push('Read template: .spec-workflow/templates/tasks-template-v*.md');
+        nextSteps.push('Create: .spec-workflow/specs/{name}/tasks.md');
+        nextSteps.push('Request approval');
         break;
       case 'implementation':
         if (spec.taskProgress && spec.taskProgress.pending > 0) {
-          nextSteps.push(`Execute next task using get-tasks with mode=next-pending`);
-          nextSteps.push('Use spec-execute to implement tasks');
-          nextSteps.push('Mark completed tasks using get-tasks with mode=complete');
+          nextSteps.push(`Read tasks: .spec-workflow/specs/${specName}/tasks.md`);
+          nextSteps.push('Edit tasks.md: Change [ ] to [-] for task you start');
+          nextSteps.push('Implement the task code');
+          nextSteps.push('Edit tasks.md: Change [-] to [x] when completed');
         } else {
-          nextSteps.push('Begin task implementation using spec-execute');
+          nextSteps.push(`Read tasks: .spec-workflow/specs/${specName}/tasks.md`);
+          nextSteps.push('Begin implementation by marking first task [-]');
         }
         break;
       case 'completed':
-        nextSteps.push('Specification is complete');
-        nextSteps.push('Run final testing and validation');
+        nextSteps.push('All tasks completed (marked [x])');
+        nextSteps.push('Run tests');
         break;
     }
 
@@ -148,14 +169,15 @@ export async function specStatusHandler(args: any, context: ToolContext): Promis
       }
     };
     
-  } catch (error: any) {
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
     return {
       success: false,
-      message: `Failed to get specification status: ${error.message}`,
+      message: `Failed to get specification status: ${errorMessage}`,
       nextSteps: [
         'Check if the specification exists',
         'Verify the project path',
-        'Use spec-list to see available specifications'
+        'List directory .spec-workflow/specs/ to see available specifications'
       ]
     };
   }

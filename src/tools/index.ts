@@ -1,34 +1,18 @@
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { specWorkflowGuideTool, specWorkflowGuideHandler } from './spec-workflow-guide.js';
-import { createSpecDocTool, createSpecDocHandler } from './create-spec-doc.js';
 import { specStatusTool, specStatusHandler } from './spec-status.js';
-import { specListTool, specListHandler } from './spec-list.js';
-import { createSteeringDocTool, createSteeringDocHandler } from './create-steering-doc.js';
-import { getSteeringContextTool, getSteeringContextHandler } from './get-steering-context.js';
-import { getSpecContextTool, getSpecContextHandler } from './get-spec-context.js';
-import { getTemplateContextTool, getTemplateContextHandler } from './get-template-context.js';
-import { manageTasksTool, manageTasksHandler } from './manage-tasks.js';
 import { steeringGuideTool, steeringGuideHandler } from './steering-guide.js';
-import { requestApprovalTool, requestApprovalHandler } from './request-approval.js';
-import { getApprovalStatusTool, getApprovalStatusHandler } from './get-approval-status.js';
-import { deleteApprovalTool, deleteApprovalHandler } from './delete-approval.js';
+import { approvalsTool, approvalsHandler } from './approvals.js';
+import { logImplementationTool, logImplementationHandler } from './log-implementation.js';
 import { ToolContext, ToolResponse, MCPToolResponse, toMCPResponse } from '../types.js';
 
 export function registerTools(): Tool[] {
   return [
     specWorkflowGuideTool,
     steeringGuideTool,
-    createSpecDocTool,
     specStatusTool,
-    specListTool,
-    createSteeringDocTool,
-    getSteeringContextTool,
-    getSpecContextTool,
-    getTemplateContextTool,
-    manageTasksTool,
-    requestApprovalTool,
-    getApprovalStatusTool,
-    deleteApprovalTool
+    approvalsTool,
+    logImplementationTool
   ];
 }
 
@@ -44,38 +28,14 @@ export async function handleToolCall(name: string, args: any, context: ToolConte
       case 'steering-guide':
         response = await steeringGuideHandler(args, context);
         break;
-      case 'create-spec-doc':
-        response = await createSpecDocHandler(args, context);
-        break;
       case 'spec-status':
         response = await specStatusHandler(args, context);
         break;
-      case 'spec-list':
-        response = await specListHandler(args, context);
+      case 'approvals':
+        response = await approvalsHandler(args, context);
         break;
-      case 'create-steering-doc':
-        response = await createSteeringDocHandler(args, context);
-        break;
-      case 'get-steering-context':
-        response = await getSteeringContextHandler(args, context);
-        break;
-      case 'get-spec-context':
-        response = await getSpecContextHandler(args, context);
-        break;
-      case 'get-template-context':
-        response = await getTemplateContextHandler(args, context);
-        break;
-      case 'manage-tasks':
-        response = await manageTasksHandler(args, context);
-        break;
-      case 'request-approval':
-        response = await requestApprovalHandler(args, context);
-        break;
-      case 'get-approval-status':
-        response = await getApprovalStatusHandler(args, context);
-        break;
-      case 'delete-approval':
-        response = await deleteApprovalHandler(args, context);
+      case 'log-implementation':
+        response = await logImplementationHandler(args, context);
         break;
       default:
         throw new Error(`Unknown tool: ${name}`);
@@ -84,10 +44,11 @@ export async function handleToolCall(name: string, args: any, context: ToolConte
     // Check if the response indicates an error
     isError = !response.success;
 
-  } catch (error: any) {
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
     response = {
       success: false,
-      message: `Tool execution failed: ${error.message}`
+      message: `Tool execution failed: ${errorMessage}`
     };
     isError = true;
   }

@@ -6,7 +6,7 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
-
+dev
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
@@ -128,6 +128,10 @@ dist
 # Stores VSCode versions used for testing VSCode extensions
 .vscode-test
 
+# Playwright test output
+playwright-report/
+test-results/
+
 # yarn v2
 .yarn/cache
 .yarn/unplugged
@@ -138,3 +142,18 @@ dist
 # AI
 CLAUDE.md
 .claude
+.serena
+AGENTS.md
+opencodetmp.spec-workflow/session.json
+opencodetmp
+.cursor
+
+# Spec Workflow MCP
+.spec-workflow
+.claude-context
+.vscode/
+spec-workflow-mcp.code-workspace
+
+
+# Other
+social-post.md

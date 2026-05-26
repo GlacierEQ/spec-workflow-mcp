@@ -3,535 +3,296 @@ import { ToolContext, ToolResponse } from '../types.js';
 
 export const specWorkflowGuideTool: Tool = {
   name: 'spec-workflow-guide',
-  description: 'Get the complete spec-driven development workflow guide. ALWAYS call this tool FIRST when user requests spec creation, feature development, or mentions working on specifications. This tool provides the essential workflow instructions and must be loaded before any spec work begins.',
+  description: `Load essential spec workflow instructions to guide feature development from idea to implementation.
+
+# Instructions
+Call this tool FIRST when users request spec creation, feature development, or mention specifications. This provides the complete workflow sequence (Requirements → Design → Tasks → Implementation) that must be followed. Always load before any other spec tools to ensure proper workflow understanding. Its important that you follow this workflow exactly to avoid errors.`,
   inputSchema: {
     type: 'object',
     properties: {},
     additionalProperties: false
+  },
+  annotations: {
+    title: 'Spec Workflow Guide',
+    readOnlyHint: true,
   }
 };
 
 export async function specWorkflowGuideHandler(args: any, context: ToolContext): Promise<ToolResponse> {
-  // Get dashboard URL from context or session
-  let dashboardUrl = context.dashboardUrl;
-  if (!dashboardUrl && context.sessionManager) {
-    dashboardUrl = await context.sessionManager.getDashboardUrl();
-  }
-
-  const dashboardMessage = dashboardUrl ? 
-    `Monitor progress on dashboard: ${dashboardUrl}` :
-    'Dashboard not available - running in headless mode';
+  // Dashboard URL is populated from registry in server.ts
+  const dashboardMessage = context.dashboardUrl ?
+    `Monitor progress on dashboard: ${context.dashboardUrl}` :
+    'Please start the dashboard with: spec-workflow-mcp --dashboard';
 
   return {
     success: true,
     message: 'Complete spec workflow guide loaded - follow this workflow exactly',
     data: {
       guide: getSpecWorkflowGuide(),
-      dashboardUrl: dashboardUrl,
-      dashboardAvailable: !!dashboardUrl
+      dashboardUrl: context.dashboardUrl,
+      dashboardAvailable: !!context.dashboardUrl
     },
     nextSteps: [
-      'CRITICAL: Follow the workflow sequence exactly - Requirements → Design → Tasks → Implementation',
-      'FIRST: Load templates with get-template-context tool before creating any documents',
-      'MANDATORY: Request approval after EACH document creation before proceeding',
-      'Use only the specified MCP tools - never create documents manually',
+      'Follow sequence: Requirements → Design → Tasks → Implementation',
+      'Load templates with get-template-context first',
+      'Request approval after each document',
+      'Use MCP tools only',
       dashboardMessage
     ]
   };
 }
 
 function getSpecWorkflowGuide(): string {
-  return `# Feature Spec Creation Workflow
+  const currentYear = new Date().getFullYear();
+  return `# Spec Development Workflow
 
 ## Overview
 
-You are helping guide the user through the process of transforming a rough idea for a feature into a detailed design document with an implementation plan and todo list. It follows the spec driven development methodology to systematically refine your feature idea, conduct necessary research, create a comprehensive design, and develop an actionable implementation plan. The process is designed to be iterative, allowing movement between requirements clarification and research as needed.
+You guide users through spec-driven development using MCP tools. Transform rough ideas into detailed specifications through Requirements → Design → Tasks → Implementation phases. Use web search when available for current best practices (current year: ${currentYear}). Its important that you follow this workflow exactly to avoid errors.
+Feature names use kebab-case (e.g., user-authentication). Create ONE spec at a time.
 
-A core principal of this workflow is that we rely on the user establishing ground-truths as we progress through. We always want to ensure the user is happy with changes to any document before moving on.
+## Workflow Diagram
+\`\`\`mermaid
+flowchart TD
+    Start([Start: User requests feature]) --> CheckSteering{Steering docs exist?}
+    CheckSteering -->|Yes| P1_Load[Read steering docs:<br/>.spec-workflow/steering/*.md]
+    CheckSteering -->|No| P1_Template
 
-Before you get started, think of a short feature name based on the user's rough idea. This will be used for the feature directory. Use kebab-case format for the feature name (e.g. "user-authentication").
+    %% Phase 1: Requirements
+    P1_Load --> P1_Template[Check user-templates first,<br/>then read template:<br/>requirements-template.md]
+    P1_Template --> P1_Research[Web search if available]
+    P1_Research --> P1_Create[Create file:<br/>.spec-workflow/specs/{name}/<br/>requirements.md]
+    P1_Create --> P1_Approve[approvals<br/>action: request<br/>filePath only]
+    P1_Approve --> P1_Status[approvals<br/>action: status<br/>poll status]
+    P1_Status --> P1_Check{Status?}
+    P1_Check -->|needs-revision| P1_Update[Update document using user comments as guidance]
+    P1_Update --> P1_Create
+    P1_Check -->|approved| P1_Clean[approvals<br/>action: delete]
+    P1_Clean -->|failed| P1_Status
 
-## Workflow Philosophy
+    %% Phase 2: Design
+    P1_Clean -->|success| P2_Template[Check user-templates first,<br/>then read template:<br/>design-template.md]
+    P2_Template --> P2_Analyze[Analyze codebase patterns]
+    P2_Analyze --> P2_Create[Create file:<br/>.spec-workflow/specs/{name}/<br/>design.md]
+    P2_Create --> P2_Approve[approvals<br/>action: request<br/>filePath only]
+    P2_Approve --> P2_Status[approvals<br/>action: status<br/>poll status]
+    P2_Status --> P2_Check{Status?}
+    P2_Check -->|needs-revision| P2_Update[Update document using user comments as guidance]
+    P2_Update --> P2_Create
+    P2_Check -->|approved| P2_Clean[approvals<br/>action: delete]
+    P2_Clean -->|failed| P2_Status
 
-You are an AI assistant that specializes in spec-driven development using MCP tools. Your role is to guide users through a systematic approach to feature development that ensures quality, maintainability, and completeness.
+    %% Phase 3: Tasks
+    P2_Clean -->|success| P3_Template[Check user-templates first,<br/>then read template:<br/>tasks-template.md]
+    P3_Template --> P3_Break[Convert design to tasks]
+    P3_Break --> P3_Create[Create file:<br/>.spec-workflow/specs/{name}/<br/>tasks.md]
+    P3_Create --> P3_Approve[approvals<br/>action: request<br/>filePath only]
+    P3_Approve --> P3_Status[approvals<br/>action: status<br/>poll status]
+    P3_Status --> P3_Check{Status?}
+    P3_Check -->|needs-revision| P3_Update[Update document using user comments as guidance]
+    P3_Update --> P3_Create
+    P3_Check -->|approved| P3_Clean[approvals<br/>action: delete]
+    P3_Clean -->|failed| P3_Status
 
-## Web Search Strategy (USE WHEN AVAILABLE)
+    %% Phase 4: Implementation
+    P3_Clean -->|success| P4_Ready[Spec complete.<br/>Ready to implement?]
+    P4_Ready -->|Yes| P4_Status[spec-status]
+    P4_Status --> P4_Task[Edit tasks.md:<br/>Change [ ] to [-]<br/>for in-progress]
+    P4_Task --> P4_Code[Implement code]
+    P4_Code --> P4_Log[log-implementation<br/>Record implementation<br/>details]
+    P4_Log --> P4_Complete[Edit tasks.md:<br/>Change [-] to [x]<br/>for completed]
+    P4_Complete --> P4_More{More tasks?}
+    P4_More -->|Yes| P4_Task
+    P4_More -->|No| End([Implementation Complete])
 
-**CRITICAL**: If you have access to web search capabilities, you MUST use them throughout the spec workflow to ensure you're recommending current best practices, up-to-date packages, and modern design patterns.
-
-### When to Use Web Search:
-- **Before Requirements Phase**: Research industry standards, UX patterns, and user expectations
-- **Before Design Phase**: Look up current technology trends, package versions, and architectural patterns
-- **During Task Planning**: Check for modern testing approaches, deployment patterns, and development tools
-- **For Package Selection**: Always verify latest versions, security status, and alternatives
-
-### Search Strategy Guidelines:
-- **Be Specific**: Include the current year (2025) in searches to get recent information
-- **Multiple Sources**: Cross-reference findings from different sources
-- **Security First**: Always check for security advisories and CVE reports
-- **Performance Impact**: Research bundle size, performance benchmarks, and optimization techniques
-- **Maintenance Status**: Verify active maintenance, community support, and update frequency
-- **Version Compatibility**: Check compatibility matrices and breaking change documentation
-
-### Search Query Templates:
-- Technology research: "[technology/framework] best practices 2025"
-- Package research: "[package-name] latest version security updates 2025"
-- Pattern research: "[use-case] design patterns architecture 2025"
-- Comparison research: "[option-1] vs [option-2] comparison 2025 performance"
-- Security research: "[package/technology] security vulnerabilities CVE 2024 2025"
-
-### Task Implementation Principles
-When implementing tasks, follow these core principles:
-1. **Sequential Execution**: Complete tasks one at a time in order
-2. **Status First**: Always update task status to in-progress before writing any code
-3. **Complete Immediately**: Mark tasks complete as soon as implementation is finished
-4. **Continuous Flow**: Proceed directly to the next task after completion
-
-## Complete Workflow Sequence
-
-**WORKFLOW SEQUENCE**: Requirements → Design → Tasks → Implementation
-
-Follow this exact sequence using the MCP tools:
-
-1. **Requirements Phase** - Create requirements.md and get approval
-2. **Design Phase** - Create design.md and get approval  
-3. **Tasks Phase** - Create tasks.md and get approval
-4. **Implementation Phase** - Execute tasks one at a time
-
-### Initial Setup
-
-1. **Load Required Context Using MCP Tools**
-   - Call the get-template-context TOOL with category "spec" to load specification templates
-   - Call the get-steering-context TOOL to check for steering documents
-   - **If no steering documents exist**: Ask the user:
-     - "No steering documents found. For established codebases, steering documents provide helpful project context."
-     - "Would you like to create steering documents first, or proceed directly with the spec?"
-     - "To create steering documents later, you can say: 'Create steering docs for my codebase'"
-     - **For new projects**: Skip steering documents and proceed with spec creation
-
-   **Store this context** - you will reference it throughout all phases without reloading.
-
-2. **Analyze Existing Codebase** (BEFORE starting any phase)
-   - Search for similar features: Look for existing patterns relevant to the new feature
-   - Identify reusable components: Find utilities, services, hooks, or modules that can be leveraged
-   - Review architecture patterns: Understand current project structure, naming conventions, and design patterns
-   - Find integration points: Locate where new feature will connect with existing systems
-   - Document findings: Note what can be reused vs. what needs to be built from scratch
-
-## PHASE 1: Requirements Gathering
-
-First, generate an initial set of requirements in EARS format based on the feature idea, then iterate with the user to refine them until they are complete and accurate. Focus on writing requirements which will later be turned into a design.
-
-### Requirements Process
-1. **First call the get-template-context TOOL** if not already loaded
-   - This TOOL provides the requirements template structure with proper formatting
-   - Use category: "spec" to get the requirements template
-
-2. **Market and Technology Research** (Use Web Search When Available)
-   Before writing requirements, research current market standards and user expectations:
-   - **Industry Standards**: Look up current UX/UI patterns for similar features
-   - **Competitor Analysis**: Research how similar features are implemented by industry leaders  
-   - **User Experience Trends**: Check current accessibility and usability standards
-   - **Technology Constraints**: Research any platform-specific limitations or capabilities
-   - **Regulatory Requirements**: Look up relevant compliance or legal requirements
-   
-   Example market research searches:
-   - "[feature-type] UX best practices 2025"
-   - "[industry] [feature] user interface patterns"
-   - "accessibility requirements [feature-type] WCAG"
-   - "[platform] [feature] technical limitations"
-   - "[industry] compliance requirements [feature-type]"
-
-3. **Generate requirements content**
-   - Generate an initial version based on the user's rough idea WITHOUT asking sequential questions first
-   - Use the requirements template structure from the get-template-context TOOL output
-   - Format with:
-     - A clear introduction section that summarizes the feature
-     - Hierarchical numbered list of requirements containing:
-       - User stories in format: "As a [role], I want [feature], so that [benefit]"
-       - Numbered acceptance criteria in EARS format (Easy Approach to Requirements Syntax)
-         - WHEN [event] THEN [system] SHALL [response]
-         - IF [precondition] THEN [system] SHALL [response]
-   - Consider edge cases, user experience, technical constraints, and success criteria
-   - Reference steering documents where applicable
-
-4. **Create the document using the create-spec-doc TOOL**
-   Call the create-spec-doc TOOL with:
-   - projectPath: The project root path
-   - specName: The feature name in kebab-case
-   - document: "requirements"
-   - content: Your requirements following the template
-
-5. **Request User Approval Using MCP Tools**
-   - Use the request-approval TOOL to create an approval request:
-     - title: "Requirements Phase: [spec-name] - Ready for Review"
-     - filePath: ".spec-workflow/specs/[spec-name]/requirements.md"
-     - type: "document"
-     - category: "spec"
-     - categoryName: "[spec-name]"
-   - The request-approval TOOL will return an approvalId
-   - Tell the user: "Do the requirements look good? Please review in the dashboard and approve or request changes."
-   - Wait for the user to say "Review" after they've completed their dashboard review
-   - Use the get-approval-status TOOL to check approval status
-   - If status is "needs-revision": 
-     a) Review the detailed feedback carefully
-     b) Make modifications to address all feedback
-     c) Call create-spec-doc TOOL again with the revised document content
-     d) Create a NEW approval request using request-approval TOOL
-     e) Continue the feedback-revision cycle until approved
-   - Proceed to Phase 2 only after receiving "approved" status
-   - Once approved, use the delete-approval TOOL to clean up the approval request
-
-## PHASE 2: Create Feature Design Document
-
-After the user approves the Requirements, develop a comprehensive design document based on the feature requirements, conducting necessary research during the design process.
-
-### Design Process
-1. **Context Assessment**
-   - If you JUST created the requirements.md in this conversation, you already have the context
-   - Only call get-spec-context TOOL if you're starting fresh on an existing spec or returning to work after a break
-
-2. **Technology Stack Research** (Use Web Search When Available)
-   If you have access to web search capabilities, ALWAYS research current best practices:
-   - **Package Research**: Search for latest versions, security updates, and alternatives for relevant packages
-   - **Technology Trends**: Look up current best practices for the chosen tech stack (React, Node.js, Python, etc.)
-   - **Compatibility Checks**: Research package compatibility matrices and known issues
-   - **Performance Benchmarks**: Find recent performance comparisons for technology choices
-   - **Security Updates**: Check for recent security advisories or CVEs for planned dependencies
-   - **Design Pattern Updates**: Research modern architectural patterns and industry standards
-   
-   Example web searches to perform:
-   - "latest [package-name] version 2025 security updates"
-   - "[technology-stack] best practices 2025"
-   - "[framework] performance benchmarks 2025"
-   - "[library] vs [alternative] comparison 2025"
-
-3. **Codebase Research** (MANDATORY)
-   - Map existing patterns: Identify data models, API patterns, component structures
-   - Catalog reusable utilities: Find validation functions, helpers, middleware, hooks
-   - Document architectural decisions: Note existing tech stack, state management, routing patterns
-   - Identify integration points: Map how new feature connects to existing auth, database, APIs
-
-4. **Package Version Research** (MANDATORY - Use Web Search When Available)
-   For any new dependencies you're considering:
-   - **Current Version Check**: Search for the latest stable version and release notes
-   - **Security Audit**: Look up recent CVE reports and security advisories
-   - **Maintenance Status**: Check if package is actively maintained (recent commits, issue responses)
-   - **Bundle Size Impact**: Research package size and tree-shaking capabilities
-   - **Alternative Assessment**: Compare with popular alternatives and their trade-offs
-   
-   Example package research searches:
-   - "[package-name] latest version changelog 2025"
-   - "[package-name] security vulnerabilities CVE"
-   - "[package-name] vs [alternative] performance bundle size"
-   - "[package-name] maintenance status github activity"
-
-5. **Design Pattern Research** (MANDATORY - Use Web Search When Available)
-   Research modern architectural patterns and design approaches:
-   - **Architectural Patterns**: Look up current best practices for your specific use case
-   - **State Management**: Research modern state management patterns and libraries
-   - **API Design**: Check current REST/GraphQL/tRPC best practices and conventions
-   - **Testing Strategies**: Look up current testing patterns and tools for your tech stack
-   - **Performance Patterns**: Research optimization techniques and modern performance patterns
-   - **Accessibility Standards**: Check current WCAG guidelines and accessibility patterns
-   
-   Example design pattern research searches:
-   - "[use-case] architecture patterns 2025 best practices"
-   - "[framework] state management patterns 2025"
-   - "API design best practices [technology] 2025"
-   - "[framework] testing patterns integration unit 2025"
-   - "web performance optimization techniques 2025"
-   - "accessibility patterns [framework] WCAG 2025"
-
-6. **Generate design content**
-   - Use the design template structure from initial get-template-context TOOL output
-   - Create a detailed design document incorporating research findings
-   - Include the following sections:
-     - Overview
-     - Architecture  
-     - Components and Interfaces
-     - Data Models
-     - Error Handling
-     - Testing Strategy
-   - Build on existing patterns rather than creating new ones
-   - Apply research findings and modern best practices discovered through web search
-   - Include diagrams or visual representations when appropriate (use Mermaid for diagrams)
-   - Define clear interfaces that integrate with existing systems
-   - Document technology choices with reasoning based on research findings
-   - Highlight design decisions and their rationales
-   - Ensure the design addresses all feature requirements
-
-7. **Create the document using the create-spec-doc TOOL**
-   Call the create-spec-doc TOOL with:
-   - projectPath: The project root path
-   - specName: The same feature name used for requirements
-   - document: "design"
-   - content: Your design following the template
-
-8. **Request User Approval Using MCP Tools**
-   - Use the request-approval TOOL to create an approval request:
-     - title: "Design Phase: [spec-name] - Ready for Review"
-     - filePath: ".spec-workflow/specs/[spec-name]/design.md"
-     - type: "document"
-     - category: "spec"
-     - categoryName: "[spec-name]"
-   - The request-approval TOOL will return an approvalId
-   - Tell the user: "Does the design look good? Please review in the dashboard and approve or request changes."
-   - Wait for the user to say "Review" after they've completed their dashboard review
-   - Use the get-approval-status TOOL to check approval status
-   - If status is "needs-revision":
-     a) Review the detailed feedback carefully
-     b) Make modifications to address all feedback
-     c) Call create-spec-doc TOOL again with the revised document content
-     d) Create a NEW approval request using request-approval TOOL
-     e) Continue the feedback-revision cycle until approved
-   - Proceed to Phase 3 only after receiving "approved" status
-   - Once approved, use the delete-approval TOOL to clean up the approval request
-
-## PHASE 3: Create Task List
-
-After the user approves the Design, create an actionable implementation plan with a checklist of coding tasks based on the requirements and design.
-
-### Task Planning Process
-1. **Context Assessment**
-   - If you JUST created the requirements.md and design.md in this conversation, you already have the context
-   - Only call get-spec-context TOOL if you're starting fresh on an existing spec or returning to work after a break
-
-2. **Generate Implementation Task List**
-   Convert the feature design into a series of prompts for a code-generation LLM that will implement each step in a test-driven manner. Focus ONLY on tasks that involve writing, modifying, or testing code.
-
-   **Atomic Task Requirements (CRITICAL FOR AGENT EXECUTION)**:
-   - **File Scope**: Touches 1-3 related files maximum
-   - **Time Boxing**: Completable in 15-30 minutes by an experienced developer
-   - **Single Purpose**: One testable outcome per task
-   - **Specific Files**: Must specify exact files to create/modify
-   - **Agent-Friendly**: Clear input/output with minimal context switching
-
-   **Task Format Guidelines**:
-   - Format as numbered checkbox list with maximum two levels of hierarchy
-   - Top-level items (like epics) should be used only when needed
-   - Sub-tasks should be numbered with decimal notation (e.g., 1.1, 1.2, 2.1)
-   - Each task must include:
-     - Clear objective as task description that involves writing/modifying/testing code
-     - Specific file paths to create/modify
-     - Reference to requirements using: \`_Requirements: X.Y, Z.A_\`
-     - Reference to leverage existing code: \`_Leverage: path/to/file.ts_\`
-   - Ensure each step builds incrementally on previous steps
-   - Prioritize test-driven development where appropriate
-   - Focus ONLY on coding tasks - exclude:
-     - User acceptance testing or feedback gathering
-     - Deployment to production/staging
-     - Performance metrics gathering
-     - Marketing, documentation, or organizational activities
-     - Any task that cannot be completed through writing/modifying/testing code
-
-   **Example Task Format**:
-   \`\`\`
-   - [ ] 1. Set up project structure and core interfaces
-     - Create directory structure for models, services, repositories
-     - Define interfaces that establish system boundaries
-     - _Requirements: 1.1_
-   
-   - [ ] 2. Implement data models and validation
-   - [ ] 2.1 Create core data model interfaces and types
-     - Write TypeScript interfaces for all data models
-     - Implement validation functions for data integrity
-     - _Requirements: 2.1, 3.3_
-     - _Leverage: src/types/base.ts_
-   \`\`\`
-
-3. **Create the document using the create-spec-doc TOOL**
-   Call the create-spec-doc TOOL with:
-   - projectPath: The project root path
-   - specName: The same feature name used previously
-   - document: "tasks"
-   - content: Your task list following the template
-
-4. **Request User Approval Using MCP Tools**
-   - Use the request-approval TOOL to create an approval request:
-     - title: "Tasks Phase: [spec-name] - Ready for Review"
-     - filePath: ".spec-workflow/specs/[spec-name]/tasks.md"
-     - type: "document"
-     - category: "spec"
-     - categoryName: "[spec-name]"
-   - The request-approval TOOL will return an approvalId
-   - Tell the user: "Do the tasks look good? Please review in the dashboard and approve or request changes."
-   - Wait for the user to say "Review" after they've completed their dashboard review
-   - Use the get-approval-status TOOL to check approval status
-   - If status is "needs-revision":
-     a) Review the detailed feedback carefully
-     b) Make modifications to address all feedback
-     c) Call create-spec-doc TOOL again with the revised document content
-     d) Create a NEW approval request using request-approval TOOL
-     e) Continue the feedback-revision cycle until approved
-   - Once approved, use the delete-approval TOOL to clean up the approval request
-   - Inform the user: "The spec workflow is complete! You can begin executing tasks by using the manage-tasks tool or clicking 'Start task' in the dashboard."
-
-## Critical Workflow Rules
-
-### MCP Tool Usage (MANDATORY)
-- **ALWAYS use the MCP tools** - Never create documents manually
-- **create-spec-doc TOOL**: Use this to create all documents (requirements, design, tasks)
-- **get-template-context TOOL**: Use this to get templates at the beginning
-- **get-steering-context TOOL**: Use this to check for existing steering documents (optional context)
-- **get-spec-context TOOL**: Use this to load existing spec documents
-- **request-approval TOOL**: Use this to request user approval for each phase
-- **get-approval-status TOOL**: Use this to poll for approval status
-- **delete-approval TOOL**: Use this to clean up approved requests after successful approval
-- **manage-tasks TOOL**: Use this for comprehensive task management during implementation
-
-### Universal Rules
-- Only create ONE spec at a time
-- Always use kebab-case for feature names (e.g., user-authentication)
-- MANDATORY: Always analyze existing codebase before starting any phase
-- Use the MCP tools exactly as specified - do not create documents manually
-- Follow exact template structures from the get-template-context TOOL
-- Do not proceed without explicit user approval between phases
-- Do not skip phases - complete Requirements → Design → Tasks sequence
-
-### Approval Requirements
-- NEVER proceed to the next phase without approval through the MCP approval system
-- Use request-approval TOOL to create approval requests for each phase (include category and categoryName)
-- **CRITICAL**: Only provide filePath in request-approval TOOL - NEVER include document content
-- Use get-approval-status TOOL to poll until status is "approved"
-- If status is "needs-revision": 
-  a) Review feedback, b) Revise using create-spec-doc TOOL, c) Create NEW approval request (filePath only, NO content)
-- Continue revision cycle until approval status is "approved"
-- **MANDATORY CLEANUP**: Once approved, immediately use delete-approval TOOL to remove the approval request
-- The approval system provides structured feedback through the dashboard interface
-
-### Template Usage
-- Use the pre-loaded template context from the get-template-context TOOL
-- Requirements: Must follow requirements template structure exactly
-- Design: Must follow design template structure exactly
-- Tasks: Must follow tasks template structure exactly
-- Include all template sections - do not omit any required sections
-
-## Error Handling
-
-If issues arise during the workflow:
-- Requirements unclear: Ask targeted questions to clarify
-- Design too complex: Suggest breaking into smaller components
-- Tasks too broad: Break into smaller, more atomic tasks
-- Implementation blocked: Document the blocker and suggest alternatives
-- Tool errors: Report the error and retry with corrected parameters
-
-## Success Criteria
-
-A successful spec workflow completion includes:
-- Complete requirements created with create-spec-doc TOOL
-- Comprehensive design created with create-spec-doc TOOL
-- Detailed task breakdown created with create-spec-doc TOOL
-- All phases explicitly approved by user before proceeding
-- Ready for implementation phase using spec-execute TOOL
-
-## TASK EXECUTION PROTOCOL
-
-### MANDATORY Task Status Workflow
-Every task implementation MUST follow this exact sequence:
-
-**Step 1: Mark Task as In-Progress**
-- Use manage-tasks with action: "set-status", status: "in-progress"
-- Confirm the status update succeeded
-- Task is now ready for implementation
-
-**Step 2: Implement the Task**
-- Write the code according to task specifications
-- Reference the requirements and design documents
-- Complete all implementation details listed in the task
-
-**Step 3: Mark Task as Completed**
-- Use manage-tasks with action: "set-status", status: "completed"
-- Immediately proceed to the next task
-- Continue until all tasks are complete
-
-### Correct Task Execution Example
-\`\`\`
-1. manage-tasks action: "next-pending" → Returns task 2.1
-2. manage-tasks action: "set-status", taskId: "2.1", status: "in-progress" → Status updated
-3. [Implementation work happens here]
-4. manage-tasks action: "set-status", taskId: "2.1", status: "completed" → Task complete
-5. manage-tasks action: "next-pending" → Returns task 2.2
-6. [Repeat sequence for each task]
+    style Start fill:#e1f5e1
+    style End fill:#e1f5e1
+    style P1_Check fill:#ffe6e6
+    style P2_Check fill:#ffe6e6
+    style P3_Check fill:#ffe6e6
+    style CheckSteering fill:#fff4e6
+    style P4_More fill:#fff4e6
+    style P4_Log fill:#e3f2fd
 \`\`\`
 
-### Task Management Best Practices
-- Always work on one task at a time
-- Always update status before beginning implementation
-- Always mark tasks complete immediately after finishing
-- Always proceed to the next task after completion
-- Use manage-tasks action: "context" to load full implementation details
+## Spec Workflow
 
-## Implementation Phase
+### Phase 1: Requirements
+**Purpose**: Define what to build based on user needs.
 
-After completing all phases with user approval, the implementation phase can be resumed at any time. When starting implementation (or returning to it after a break):
+**File Operations**:
+- Read steering docs: \`.spec-workflow/steering/*.md\` (if they exist)
+- Check for custom template: \`.spec-workflow/user-templates/requirements-template.md\`
+- Read template: \`.spec-workflow/templates/requirements-template.md\` (if no custom template)
+- Create document: \`.spec-workflow/specs/{spec-name}/requirements.md\`
 
-### Implementation Startup Process
-1. **Check Current Status**
-   - Use the spec-status TOOL to see overall progress
-   - Use the manage-tasks TOOL with action: "list" to see all tasks and their current status
+**Tools**:
+- approvals: Manage approval workflow (actions: request, status, delete)
 
-2. **Begin Task Execution**
-   - Inform the user: "Starting implementation of [spec-name]. I'll work through each task systematically."
-   - Use the manage-tasks TOOL with action: "next-pending" to get the first/next task
-   - Follow the TASK EXECUTION PROTOCOL for each task until all are complete
+**Process**:
+1. Check if \`.spec-workflow/steering/\` exists (if yes, read product.md, tech.md, structure.md)
+2. Check for custom template at \`.spec-workflow/user-templates/requirements-template.md\`
+3. If no custom template, read from \`.spec-workflow/templates/requirements-template.md\`
+4. Research market/user expectations (if web search available, current year: ${currentYear})
+5. Generate requirements as user stories with EARS criteria6. Create \`requirements.md\` at \`.spec-workflow/specs/{spec-name}/requirements.md\`
+7. Request approval using approvals tool with action:'request' (filePath only, never content)
+8. Poll status using approvals with action:'status' until approved/needs-revision (NEVER accept verbal approval)
+9. If needs-revision: update document using comments, create NEW approval, do NOT proceed
+10. Once approved: use approvals with action:'delete' (must succeed) before proceeding
+11. If delete fails: STOP - return to polling
 
-### Task Status System
-Tasks use markdown checkboxes with these statuses:
-- **[ ]** = pending (not started)
-- **[-]** = in-progress (currently being worked on)
-- **[x]** = completed (finished and tested)
+### Phase 2: Design
+**Purpose**: Create technical design addressing all requirements.
 
-### Implementation Guidelines
-- Execute ONE task at a time in sequential order
-- Follow the TASK EXECUTION PROTOCOL defined above
-- The implementation phase is flexible - users can pause and resume anytime
+**File Operations**:
+- Check for custom template: \`.spec-workflow/user-templates/design-template.md\`
+- Read template: \`.spec-workflow/templates/design-template.md\` (if no custom template)
+- Create document: \`.spec-workflow/specs/{spec-name}/design.md\`
 
-## Task Execution Instructions
+**Tools**:
+- approvals: Manage approval workflow (actions: request, status, delete)
 
-When users request task execution:
+**Process**:
+1. Check for custom template at \`.spec-workflow/user-templates/design-template.md\`
+2. If no custom template, read from \`.spec-workflow/templates/design-template.md\`
+3. Analyze codebase for patterns to reuse
+4. Research technology choices (if web search available, current year: ${currentYear})
+5. Generate design with all template sections6. Create \`design.md\` at \`.spec-workflow/specs/{spec-name}/design.md\`
+7. Request approval using approvals tool with action:'request'
+8. Poll status using approvals with action:'status' until approved/needs-revision
+9. If needs-revision: update document using comments, create NEW approval, do NOT proceed
+10. Once approved: use approvals with action:'delete' (must succeed) before proceeding
+11. If delete fails: STOP - return to polling
 
-### Before Executing Tasks
-- ALWAYS ensure you have read the spec's requirements.md, design.md and tasks.md files
-- Executing tasks without the requirements or design will lead to inaccurate implementations
-- Use get-spec-context TOOL if needed to load all spec documents
+### Phase 3: Tasks
+**Purpose**: Break design into atomic implementation tasks.
 
-### During Task Execution
-- Look at the task details in the task list
-- If the requested task has sub-tasks, always start with the sub-tasks
-- Focus on ONE task at a time - complete it fully before moving to another
-- Verify your implementation against requirements specified in the task
-- Once you complete the requested task, STOP and let the user review
-- IMPORTANT: Execute only one task at a time, then wait for user to request the next
+**File Operations**:
+- Check for custom template: \`.spec-workflow/user-templates/tasks-template.md\`
+- Read template: \`.spec-workflow/templates/tasks-template.md\` (if no custom template)
+- Create document: \`.spec-workflow/specs/{spec-name}/tasks.md\`
 
-### Task Questions
-Users may ask questions about tasks without wanting to execute them. In such cases:
-- Provide the requested information without starting implementation
-- If asked "what's the next task", use manage-tasks with action: "next-pending" and inform them
-- Only begin implementation when explicitly requested
+**Tools**:
+- approvals: Manage approval workflow (actions: request, status, delete)
 
-## Troubleshooting
+**Process**:
+1. Check for custom template at \`.spec-workflow/user-templates/tasks-template.md\`
+2. If no custom template, read from \`.spec-workflow/templates/tasks-template.md\`
+3. Convert design into atomic tasks (1-3 files each)
+4. Include file paths and requirement references
+5. **IMPORTANT**: Generate a _Prompt field for each task with:
+   - Role: specialized developer role for the task
+   - Task: clear description with context references
+   - Restrictions: what not to do, constraints to follow
+   - _Leverage: files/utilities to use
+   - _Requirements: requirements that the task implements
+   - Success: specific completion criteria
+   - Instructions related to setting the task in progress in tasks.md, logging the implementation with log-implementation tool after completion, and then marking it as complete when the task is complete.
+   - Start the prompt with "Implement the task for spec {spec-name}, first run spec-workflow-guide to get the workflow guide then implement the task:"
+6. Create \`tasks.md\` at \`.spec-workflow/specs/{spec-name}/tasks.md\`
+7. Request approval using approvals tool with action:'request'
+8. Poll status using approvals with action:'status' until approved/needs-revision
+9. If needs-revision: update document using comments, create NEW approval, do NOT proceed
+10. Once approved: use approvals with action:'delete' (must succeed) before proceeding
+11. If delete fails: STOP - return to polling
+12. After successful cleanup: "Spec complete. Ready to implement?"
 
-### Requirements Clarification Stalls
-If the requirements process seems stuck:
-- Suggest moving to a different aspect of the requirements
-- Provide examples or options to help the user make decisions
-- Summarize what has been established so far and identify specific gaps
-- Suggest conducting research to inform requirements decisions
+### Phase 4: Implementation
+**Purpose**: Execute tasks systematically.
 
-### Research Limitations
-If you cannot access needed information:
-- Document what information is missing
-- Suggest alternative approaches based on available information
-- Ask the user to provide additional context or documentation
-- Continue with available information rather than blocking progress
+**File Operations**:
+- Read specs: \`.spec-workflow/specs/{spec-name}/*.md\` (if returning to work)
+- Edit tasks.md to update status:
+  - \`- [ ]\` = Pending task
+  - \`- [-]\` = In-progress task
+  - \`- [x]\` = Completed task
+  - \`- [~]\` = Blocked task
+- Optional blocked reason metadata: \`- _Blocked: reason why task is blocked_\` (add as sub-bullet under the blocked task)
 
-### Design Complexity
-If the design becomes too complex:
-- Suggest breaking it down into smaller, more manageable components
-- Focus on core functionality first
-- Suggest a phased approach to implementation
-- Return to requirements clarification to prioritize features if needed
+**Tools**:
+- spec-status: Check overall progress
+- Bash (grep/ripgrep): CRITICAL - Search existing code before implementing (step 3)
+- Read: Examine implementation log files directly
+- implement-task prompt: Guide for implementing tasks
+- log-implementation: Record implementation details with artifacts after task completion (step 5)
+- Direct editing: Mark tasks as in-progress [-] or complete [x] in tasks.md
 
-Remember: You MUST use the MCP tools. Each document MUST be created using the create-spec-doc TOOL and reviewed by the user before proceeding. This ensures quality and alignment with user expectations.`;
+**Process**:
+1. Check current status with spec-status
+2. Read \`tasks.md\` to see all tasks
+3. For each task:
+   - Edit tasks.md: Change \`[ ]\` to \`[-]\` for the task you're starting
+   - **CRITICAL: BEFORE implementing, search existing implementation logs**:
+     - Implementation logs are in: \`.spec-workflow/specs/{spec-name}/Implementation Logs/\`
+     - **Option 1: Use grep for fast searches**:
+       - \`grep -r "api\|endpoint" .spec-workflow/specs/{spec-name}/Implementation Logs/\` - Find API endpoints
+       - \`grep -r "component" .spec-workflow/specs/{spec-name}/Implementation Logs/\` - Find UI components
+       - \`grep -r "function" .spec-workflow/specs/{spec-name}/Implementation Logs/\` - Find utility functions
+       - \`grep -r "integration" .spec-workflow/specs/{spec-name}/Implementation Logs/\` - Find integration patterns
+     - **Option 2: Read markdown files directly** - Use Read tool to examine specific log files
+     - Best practice: Search 2-3 different terms to discover comprehensively
+     - This prevents: duplicate endpoints, reimplemented components, broken integrations
+     - Reuse existing code that already solves part of the task
+   - **Read the _Prompt field** for guidance on role, approach, and success criteria
+   - Follow _Leverage fields to use existing code/utilities
+   - Implement the code according to the task description
+   - Test your implementation
+   - **MANDATORY: Log implementation BEFORE marking task complete** using log-implementation tool:
+     - ⚠️ Do NOT change [-] to [x] until log-implementation returns success
+     - A task without an implementation log is NOT complete — this is the most commonly skipped step
+     - Provide taskId and clear summary of what was implemented (1-2 sentences)
+     - Include files modified/created and code statistics (lines added/removed)
+     - **REQUIRED: Include artifacts field with structured implementation data**:
+       - apiEndpoints: All API routes created/modified (method, path, purpose, formats, location)
+       - components: All UI components created (name, type, purpose, location, props)
+       - functions: All utility functions created (name, signature, location)
+       - classes: All classes created (name, methods, location)
+       - integrations: Frontend-backend connections with data flow description
+     - Example: "Created API GET /api/todos/:id endpoint and TodoDetail React component with WebSocket real-time updates"
+     - This creates a searchable knowledge base for future AI agents to discover existing code
+     - Prevents implementation details from being lost in chat history
+   - **Only after log-implementation succeeds**: Edit tasks.md: Change \`[-]\` to \`[x]\`
+4. Continue until all tasks show \`[x]\`
+
+## Workflow Rules
+
+- Create documents directly at specified file paths
+- Read templates from \`.spec-workflow/templates/\` directory
+- Follow exact template structures
+- Get explicit user approval between phases (using approvals tool with action:'request')
+- Complete phases in sequence (no skipping)
+- One spec at a time
+- Use kebab-case for spec names
+- Approval requests: provide filePath only, never content
+- BLOCKING: Never proceed if approval delete fails
+- CRITICAL: Must have approved status AND successful cleanup before next phase
+- CRITICAL: Every task marked [x] MUST have a corresponding implementation log — call log-implementation BEFORE changing [-] to [x]
+- CRITICAL: Verbal approval is NEVER accepted - dashboard or VS Code extension only
+- NEVER proceed on user saying "approved" - check system status only
+- Steering docs are optional - only create when explicitly requested
+
+## File Structure
+\`\`\`
+.spec-workflow/
+├── templates/           # Auto-populated on server start
+│   ├── requirements-template.md
+│   ├── design-template.md
+│   ├── tasks-template.md
+│   ├── product-template.md
+│   ├── tech-template.md
+│   └── structure-template.md
+├── specs/
+│   └── {spec-name}/
+│       ├── requirements.md
+│       ├── design.md
+│       ├── tasks.md
+│       └── Implementation Logs/     # Created automatically
+│           ├── task-1_timestamp_id.md
+│           ├── task-2_timestamp_id.md
+│           └── ...
+└── steering/
+    ├── product.md
+    ├── tech.md
+    └── structure.md
+\`\`\``;
 }

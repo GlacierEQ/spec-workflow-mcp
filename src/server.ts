@@ -1,102 +1,132 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { 
-  CallToolRequestSchema, 
+import {
+  CallToolRequestSchema,
   ListToolsRequestSchema,
-  ListResourcesRequestSchema,
-  ReadResourceRequestSchema,
+  ListPromptsRequestSchema,
+  GetPromptRequestSchema,
   McpError,
   ErrorCode
 } from '@modelcontextprotocol/sdk/types.js';
 import { registerTools, handleToolCall } from './tools/index.js';
-import { registerResources, handleResourceOperation } from './resources/index.js';
+import { registerPrompts, handlePromptList, handlePromptGet } from './prompts/index.js';
 import { validateProjectPath } from './core/path-utils.js';
-import { DashboardServer } from './dashboard/server.js';
-import { SessionManager } from './core/session-manager.js';
+import { WorkspaceInitializer } from './core/workspace-initializer.js';
+import { ProjectRegistry } from './core/project-registry.js';
+import { DashboardSessionManager } from './core/dashboard-session.js';
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 
 export class SpecWorkflowMCPServer {
   private server: Server;
-  private projectPath!: string;
-  private dashboardServer?: DashboardServer;
-  private dashboardUrl?: string;
-  private sessionManager?: SessionManager;
+  private projectPath!: string;   // workflowRootPath for .spec-workflow operations
+  private workspacePath!: string; // workspace/worktree path for identity in registry
+  private projectRegistry: ProjectRegistry;
+  private lang?: string;
 
   constructor() {
+    // Get version from package.json
+    const __dirname = dirname(fileURLToPath(import.meta.url));
+    const packageJsonPath = join(__dirname, '..', 'package.json');
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'));
+
+    // Get all registered tools and prompts
+    const tools = registerTools();
+    const prompts = registerPrompts();
+
+    // Create tools capability object with each tool name
+    const toolsCapability = tools.reduce((acc, tool) => {
+      acc[tool.name] = {};
+      return acc;
+    }, {} as Record<string, {}>);
+
     this.server = new Server({
-      name: 'spec-workflow',
-      version: '1.0.0',
-      instructions: `You are an AI assistant specialized in spec-driven development using MCP tools.
-
-## CRITICAL FIRST STEP
-**ALWAYS call the spec-workflow-guide tool FIRST** when users request:
-- Spec creation or feature development
-- Any mention of specifications, requirements, design, or tasks
-- Working on new features or project planning
-
-The spec-workflow-guide tool contains the complete workflow instructions that MUST be followed exactly.
-
-## Key Principles
-- Use ONLY the provided MCP tools - never create documents manually
-- Follow the exact workflow sequence: Requirements → Design → Tasks → Implementation
-- Request user approval after EACH document before proceeding
-- Never skip steps or phases
-
-## Available Tools Overview
-- **spec-workflow-guide**: Get complete workflow instructions (call this FIRST)
-- **get-template-context**: Load specification templates
-- **get-steering-context**: Load project steering documents (optional)
-- **create-spec-doc**: Create requirements, design, or tasks documents
-- **request-approval**: Request user approval for documents
-- **get-approval-status**: Check approval status
-- **delete-approval**: Clean up completed approvals
-- **manage-tasks**: Track implementation progress
-
-Remember: The spec-workflow-guide tool contains all the detailed instructions you need to follow. Call it first, then execute the workflow it describes exactly.`
+      name: 'spec-workflow-mcp',
+      version: packageJson.version
     }, {
       capabilities: {
-        tools: {},
-        resources: { subscribe: false }
+        tools: toolsCapability,
+        prompts: {
+          listChanged: true
+        }
       }
     });
+
+    this.projectRegistry = new ProjectRegistry();
   }
 
-  async initialize(projectPath: string, startDashboard: boolean = true) {
+  async initialize(projectPath: string, workspacePath: string, lang?: string) {
     this.projectPath = projectPath;
+    this.workspacePath = workspacePath;
+    this.lang = lang;
+
     try {
       // Validate project path
       await validateProjectPath(this.projectPath);
-      
-      // Initialize session manager
-      this.sessionManager = new SessionManager(this.projectPath);
-      
-      // Start dashboard if requested
-      if (startDashboard) {
-        this.dashboardServer = new DashboardServer({
-          projectPath: this.projectPath,
-          autoOpen: true
-        });
-        this.dashboardUrl = await this.dashboardServer.start();
-        
-        // Create session tracking (overwrites any existing session.json)
-        await this.sessionManager.createSession(this.dashboardUrl);
+      await validateProjectPath(this.workspacePath);
+
+      // Initialize workspace
+      const __dirname = dirname(fileURLToPath(import.meta.url));
+      const packageJsonPath = join(__dirname, '..', 'package.json');
+      const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'));
+      const workspaceInitializer = new WorkspaceInitializer(this.projectPath, packageJson.version);
+      await workspaceInitializer.initializeWorkspace();
+
+      // Register this project in the global registry
+      const projectId = await this.projectRegistry.registerProject(this.workspacePath, process.pid, {
+        workflowRootPath: this.projectPath
+      });
+      console.error(`Project registered: ${projectId}`);
+
+      // Try to get the dashboard URL from session manager
+      let dashboardUrl: string | undefined = undefined;
+      try {
+        const sessionManager = new DashboardSessionManager();
+        const dashboardSession = await sessionManager.getDashboardSession();
+        if (dashboardSession) {
+          dashboardUrl = dashboardSession.url;
+        }
+      } catch (error) {
+        // Dashboard not running, continue without it
       }
-      
+
       // Create context for tools
       const context = {
         projectPath: this.projectPath,
-        dashboardUrl: this.dashboardUrl,
-        sessionManager: this.sessionManager
+        dashboardUrl: dashboardUrl,
+        lang: this.lang
       };
-      
+
       // Register handlers
       this.setupHandlers(context);
-      
+
       // Connect to stdio transport
       const transport = new StdioServerTransport();
+
+      // Handle client disconnection - exit gracefully when transport closes
+      transport.onclose = async () => {
+        await this.stop();
+        process.exit(0);
+      };
+
       await this.server.connect(transport);
-      
+
+      // Monitor stdin for client disconnection (additional safety net)
+      process.stdin.on('end', async () => {
+        await this.stop();
+        process.exit(0);
+      });
+
+      // Handle stdin errors
+      process.stdin.on('error', async (error) => {
+        console.error('stdin error:', error);
+        await this.stop();
+        process.exit(1);
+      });
+
       // MCP server initialized successfully
-      
+
     } catch (error) {
       throw error;
     }
@@ -116,31 +146,59 @@ Remember: The spec-workflow-guide tool contains all the detailed instructions yo
       }
     });
 
-    // Resource handlers  
-    this.server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-      resources: registerResources(this.projectPath)
-    }));
-
-    this.server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    // Prompt handlers
+    this.server.setRequestHandler(ListPromptsRequestSchema, async () => {
       try {
-        return await handleResourceOperation(request.params.uri, this.projectPath);
+        return await handlePromptList();
+      } catch (error: any) {
+        throw new McpError(ErrorCode.InternalError, error.message);
+      }
+    });
+
+    this.server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+      try {
+        return await handlePromptGet(
+          request.params.name,
+          request.params.arguments || {},
+          context
+        );
       } catch (error: any) {
         throw new McpError(ErrorCode.InternalError, error.message);
       }
     });
   }
 
-  async stop() {
-    // Stop dashboard
-    if (this.dashboardServer) {
-      await this.dashboardServer.stop();
-    }
-    
-    // Stop MCP server
-    await this.server.close();
+  /**
+   * Check if running in Docker mode (path translation enabled)
+   * When in Docker, we can't verify host PIDs and want projects to persist
+   */
+  private isDockerMode(): boolean {
+    const hostPrefix = process.env.SPEC_WORKFLOW_HOST_PATH_PREFIX;
+    const containerPrefix = process.env.SPEC_WORKFLOW_CONTAINER_PATH_PREFIX;
+    return !!(hostPrefix && containerPrefix);
   }
-  
-  getDashboardUrl(): string | undefined {
-    return this.dashboardUrl;
+
+  async stop() {
+    try {
+      // Only unregister when NOT in Docker mode
+      // In Docker, projects should persist across sessions since we can't verify host PIDs
+      if (!this.isDockerMode()) {
+        try {
+          // Pass current PID to only remove this specific instance
+          await this.projectRegistry.unregisterProject(this.workspacePath, process.pid);
+          console.error('Project instance unregistered from global registry');
+        } catch (error) {
+          // Ignore errors during cleanup
+        }
+      } else {
+        console.error('Docker mode: skipping project unregistration (projects persist across sessions)');
+      }
+
+      // Stop MCP server
+      await this.server.close();
+    } catch (error) {
+      console.error('Error during shutdown:', error);
+      // Continue with shutdown even if there are errors
+    }
   }
 }
